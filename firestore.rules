@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        request.auth.token.role == 'super_admin' ||
+        request.auth.token.email == 'weztrotech@gmail.com'
+      );
+    }
+
+    function userShopId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.shopId;
+    }
+
+    function belongsToShop(shopId) {
+      return isSignedIn() && (isSuperAdmin() || userShopId() == shopId);
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isSuperAdmin());
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      allow update: if isSignedIn() && (request.auth.uid == userId || isSuperAdmin());
+      allow delete: if isSuperAdmin();
+    }
+
+    match /shops/{shopId} {
+      allow read: if belongsToShop(shopId);
+      allow create: if isSignedIn();
+      allow update: if belongsToShop(shopId);
+      allow delete: if isSuperAdmin();
+    }
+
+    match /businessCategories/{catId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    match /plans/{planId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    match /globalSettings/{settingId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    match /activityLogs/{logId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // Tenant-isolated shop collections
+    match /{collectionName}/{docId} {
+      allow read: if collectionName in [
+        'products', 'categories', 'customers', 'suppliers',
+        'sales', 'purchases', 'inventoryTransactions',
+        'expenses', 'printTemplates', 'deviceConfigurations'
+      ] && belongsToShop(resource.data.shopId);
+
+      allow create: if collectionName in [
+        'products', 'categories', 'customers', 'suppliers',
+        'sales', 'purchases', 'inventoryTransactions',
+        'expenses', 'printTemplates', 'deviceConfigurations'
+      ] && belongsToShop(request.resource.data.shopId);
+
+      allow update, delete: if collectionName in [
+        'products', 'categories', 'customers', 'suppliers',
+        'sales', 'purchases', 'inventoryTransactions',
+        'expenses', 'printTemplates', 'deviceConfigurations'
+      ] && belongsToShop(resource.data.shopId);
+    }
+  }
+}
